@@ -19,7 +19,9 @@ archetypon = { path = "../archetypon", features = [
 	"system-fonts",
 ] }
 clap = { version = "4", features = ["derive", "wrap_help"] }
-mimalloc = "0.1"
+# With transparent huge pages, mimalloc's eagerly committed arenas can
+# stall page faults in kernel compaction for seconds.
+mimalloc = { version = "0.1", features = ["no_thp"] }
 rayon = "1"
 
 [lints]

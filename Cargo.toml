@@ -25,3 +25,7 @@ panic = "deny"
 codegen-units = 1
 lto = "fat"
 panic = "abort"
+
+# usvg 0.47.0 plus a Chromium-compatible `letter-spacing`/`text-anchor` fix.
+[patch.crates-io]
+usvg = { git = "https://github.com/gildrb/resvg", rev = "884ea6fe880ed38f3b1291c5610282a843c0998e" }

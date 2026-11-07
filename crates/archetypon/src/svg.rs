@@ -11,7 +11,25 @@ use crate::{Error, Source};
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const SIZE_TOLERANCE: f32 = 1e-3;
 
-pub(crate) fn has_text(text: &str) -> Result<bool, Error> {
+/// What in an SVG may draw text: its own `text` elements, and images,
+/// whose nested SVGs are parsed with the same fonts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fonts {
+	pub text: bool,
+	pub image: bool,
+}
+
+pub(crate) fn fonts(text: &str) -> Result<Fonts, Error> {
+	// Tag names are literal source text, so a source without the word
+	// has no such element; most SVGs skip the XML parse here.
+	let text_named = text.contains("text");
+	let image_named = text.contains("mage");
+	if !text_named && !image_named {
+		return Ok(Fonts {
+			text: false,
+			image: false,
+		});
+	}
 	let options = roxmltree::ParsingOptions {
 		allow_dtd: true,
 		..roxmltree::ParsingOptions::default()
@@ -20,10 +38,17 @@ pub(crate) fn has_text(text: &str) -> Result<bool, Error> {
 		.map_err(|error| {
 		Error::Parse(usvg::Error::ParsingFailed(error))
 	})?;
-
-	Ok(document
-		.descendants()
-		.any(|node| node.has_tag_name((SVG_NAMESPACE, "text"))))
+	let has = |names: &[&str]| {
+		document.descendants().any(|node| {
+			names.iter().any(|&name| {
+				node.has_tag_name((SVG_NAMESPACE, name))
+			})
+		})
+	};
+	Ok(Fonts {
+		text: text_named && has(&["text"]),
+		image: image_named && has(&["image", "feImage"]),
+	})
 }
 
 /// Minifies the source and proves the result still parses to the same

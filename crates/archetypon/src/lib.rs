@@ -6,12 +6,12 @@ mod svg;
 use std::fmt;
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use resvg::usvg;
 pub use resvg::usvg::fontdb;
 
-use crate::raster::Raster;
+use crate::raster::{Canvas, Raster};
 
 pub const MAX_EDGE: u32 = 8192;
 pub const DEFAULT_SIZES: [u32; 9] = [16, 32, 48, 64, 128, 256, 512, 1024, 2048];
@@ -173,21 +173,31 @@ pub struct Asset {
 	pub bytes: Vec<u8>,
 }
 
+/// A parsed SVG. It keeps every raster it renders, so generating
+/// another format from the same source reuses them.
 pub struct Source {
 	text: String,
 	tree: usvg::Tree,
 	fontdb: Arc<fontdb::Database>,
+	rasters: Mutex<Vec<Rendered>>,
+}
+
+struct Rendered {
+	canvas: Canvas,
+	background: Option<Color>,
+	raster: Arc<Raster>,
 }
 
 impl Source {
-	/// Parses SVG or SVGZ data. `resources` resolves relative image
-	/// references; `None` leaves them unresolved.
+	/// Parses SVG or SVGZ data. `fonts` is called only when the SVG
+	/// can draw text. `resources` resolves relative image references;
+	/// `None` leaves them unresolved.
 	///
 	/// # Errors
 	/// Oversized, non-UTF-8, or invalid SVG input, or text without fonts.
 	pub fn parse(
 		data: &[u8],
-		fontdb: Arc<fontdb::Database>,
+		fonts: impl FnOnce() -> Arc<fontdb::Database>,
 		resources: Option<PathBuf>,
 	) -> Result<Self, Error> {
 		if data.len() > INPUT_LIMIT {
@@ -203,7 +213,13 @@ impl Source {
 		}
 		let text = String::from_utf8(bytes)
 			.map_err(|_| Error::Encoding)?;
-		if fontdb.is_empty() && svg::has_text(&text)? {
+		let needs = svg::fonts(&text)?;
+		let fontdb = if needs.text || needs.image {
+			fonts()
+		} else {
+			Arc::default()
+		};
+		if needs.text && fontdb.is_empty() {
 			return Err(Error::NoFonts);
 		}
 		let options = usvg::Options {
@@ -213,7 +229,12 @@ impl Source {
 		};
 		let tree = usvg::Tree::from_str(&text, &options)
 			.map_err(Error::Parse)?;
-		Ok(Self { text, tree, fontdb })
+		Ok(Self {
+			text,
+			tree,
+			fontdb,
+			rasters: Mutex::default(),
+		})
 	}
 
 	#[must_use]
@@ -225,14 +246,62 @@ impl Source {
 	pub fn height(&self) -> f32 {
 		self.tree.size().height()
 	}
+
+	fn raster(
+		&self,
+		canvas: Canvas,
+		background: Option<Color>,
+	) -> Result<Arc<Raster>, Error> {
+		let cached = self.rendered().iter().find_map(|rendered| {
+			(rendered.canvas == canvas
+				&& rendered.background == background)
+				.then(|| Arc::clone(&rendered.raster))
+		});
+		if let Some(raster) = cached {
+			return Ok(raster);
+		}
+		let raster = if canvas.is_letterboxed() {
+			let drawing =
+				self.raster(canvas.drawing(), background)?;
+			raster::letterbox(&drawing, canvas, background)?
+		} else {
+			raster::render(&self.tree, canvas, background)?
+		};
+		let raster = Arc::new(raster);
+		self.rendered().push(Rendered {
+			canvas,
+			background,
+			raster: Arc::clone(&raster),
+		});
+		Ok(raster)
+	}
+
+	fn rendered(&self) -> MutexGuard<'_, Vec<Rendered>> {
+		self.rasters.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+}
+
+/// One distinct canvas and the formats encoded from it.
+struct Render {
+	canvas: Canvas,
+	/// Raster formats saved as assets at this size.
+	formats: Vec<Format>,
+	/// Whether the ICO embeds this canvas as a PNG.
+	ico: bool,
 }
 
 #[derive(Clone, Copy)]
-enum Job<'a> {
+enum Task<'a> {
 	Svg,
 	Pdf,
-	Ico,
-	Raster(Format, &'a Raster),
+	Render(&'a Render),
+}
+
+#[derive(Default)]
+struct Done {
+	assets: Vec<Asset>,
+	/// An ICO entry: edge and PNG.
+	icon: Option<(u32, Vec<u8>)>,
 }
 
 /// Generates every selected asset in memory. Paths are relative and
@@ -247,102 +316,172 @@ pub fn generate(
 ) -> Result<Vec<Asset>, Error> {
 	validate_stem(stem)?;
 	let options = options.normalized()?;
-	let background = options.background;
-	let raster_sizes = if options.formats.iter().any(|f| f.is_raster()) {
-		options.sizes.clone()
-	} else {
-		Vec::new()
-	};
-	let rasters = map_all(raster_sizes, |edge| {
-		raster::render(&source.tree, edge, background, false)
-	})
-	.into_iter()
-	.collect::<Result<Vec<_>, _>>()?;
-	let mut jobs = Vec::new();
+	let renders = renders(source, &options)?;
+	// Renders take longest, so they come first.
+	let mut tasks: Vec<Task<'_>> =
+		renders.iter().map(Task::Render).collect();
+	if options.formats.contains(&Format::Svg) {
+		tasks.push(Task::Svg);
+	}
+	if options.formats.contains(&Format::Pdf) {
+		tasks.push(Task::Pdf);
+	}
+	let mut assets = Vec::new();
+	let mut icons = Vec::new();
 
-	for &format in &options.formats {
-		match format {
-			Format::Svg => jobs.push(Job::Svg),
-			Format::Pdf => jobs.push(Job::Pdf),
-			Format::Ico => jobs.push(Job::Ico),
-			Format::Png | Format::Webp | Format::Jpeg => jobs
-				.extend(rasters
-					.iter()
-					.map(|r| Job::Raster(format, r))),
+	for done in map_all(tasks, |task| run(source, stem, &options, task)) {
+		let done = done?;
+		assets.extend(done.assets);
+		icons.extend(done.icon);
+	}
+	if options.formats.contains(&Format::Ico) {
+		icons.sort_unstable_by_key(|&(edge, _)| edge);
+		let pngs: Vec<_> =
+			icons.into_iter().map(|(_, png)| png).collect();
+		assets.push(Asset {
+			format: Format::Ico,
+			path: "favicon.ico".into(),
+			edge: None,
+			bytes: encode::ico(&ICO_SIZES, &pngs)?,
+		});
+	}
+	assets.sort_by_key(|asset| (asset.format, asset.edge));
+	Ok(assets)
+}
+
+/// Lists each distinct canvas the selected formats need. An ICO size
+/// that matches a raster size shares its render.
+fn renders(source: &Source, options: &Options) -> Result<Vec<Render>, Error> {
+	let size = source.tree.size();
+	let formats: Vec<Format> = options
+		.formats
+		.iter()
+		.copied()
+		.filter(|format| format.is_raster())
+		.collect();
+	let mut renders = Vec::new();
+
+	if !formats.is_empty() {
+		for &edge in &options.sizes {
+			renders.push(Render {
+				canvas: Canvas::fit(size, edge, false)?,
+				formats: formats.clone(),
+				ico: false,
+			});
 		}
 	}
-	map_all(jobs, |job| run(source, stem, &options, job))
-		.into_iter()
-		.collect()
+	if options.formats.contains(&Format::Ico) {
+		for edge in ICO_SIZES {
+			let canvas = Canvas::fit(size, edge, true)?;
+			match renders.iter_mut().find(|r| r.canvas == canvas) {
+				Some(render) => render.ico = true,
+				None => renders.push(Render {
+					canvas,
+					formats: Vec::new(),
+					ico: true,
+				}),
+			}
+		}
+	}
+	// Threads start the slowest renders first. Run in sequence, small
+	// renders go first: wasm engines optimize a function only between
+	// calls, so warming the code up on small sizes speeds up large ones.
+	renders.sort_by_key(|render| render.canvas.pixels());
+	#[cfg(feature = "parallel")]
+	renders.reverse();
+	Ok(renders)
 }
 
 fn run(
 	source: &Source,
 	stem: &str,
 	options: &Options,
-	job: Job<'_>,
-) -> Result<Asset, Error> {
-	let (format, path, edge, bytes) = match job {
-		Job::Svg => (
-			Format::Svg,
-			format!("{stem}.svg"),
-			None,
-			svg::optimize(source)?,
-		),
-		Job::Pdf => (
-			Format::Pdf,
-			format!("{stem}.pdf"),
-			None,
-			pdf::encode(&source.tree)?,
-		),
-		Job::Ico => (
-			Format::Ico,
-			"favicon.ico".into(),
-			None,
-			ico(source, options.background)?,
-		),
-		Job::Raster(format, raster) => {
-			let edge = raster.width.max(raster.height);
-			let bytes = match format {
-				Format::Png => encode::png(raster)?,
-				Format::Webp => encode::webp(raster)?,
-				_ => encode::jpeg(
-					raster,
-					options.jpeg_quality,
-				)?,
-			};
-			let extension = match format {
-				Format::Jpeg => "jpg",
-				_ => format.name(),
-			};
-			(
-				format,
-				format!(
-					"{}/{stem}-{edge}.{extension}",
-					format.name()
-				),
-				Some(edge),
-				bytes,
-			)
+	task: Task<'_>,
+) -> Result<Done, Error> {
+	let render = match task {
+		Task::Svg => {
+			return Ok(Done::from(Asset {
+				format: Format::Svg,
+				path: format!("{stem}.svg"),
+				edge: None,
+				bytes: svg::optimize(source)?,
+			}));
 		}
+		Task::Pdf => {
+			return Ok(Done::from(Asset {
+				format: Format::Pdf,
+				path: format!("{stem}.pdf"),
+				edge: None,
+				bytes: pdf::encode(&source.tree)?,
+			}));
+		}
+		Task::Render(render) => render,
 	};
-	Ok(Asset {
-		format,
-		path,
-		edge,
-		bytes,
-	})
+	let raster = source.raster(render.canvas, options.background)?;
+	let edge = render.canvas.longest();
+	let mut jobs = render.formats.clone();
+
+	if render.ico && !jobs.contains(&Format::Png) {
+		jobs.push(Format::Png);
+	}
+	let encoded = map_all(jobs.clone(), |format| {
+		encode_raster(&raster, format, options.jpeg_quality)
+	});
+	let mut done = Done::default();
+
+	for (format, bytes) in jobs.into_iter().zip(encoded) {
+		let bytes = bytes?;
+		let icon = render.ico && format == Format::Png;
+
+		if !render.formats.contains(&format) {
+			done.icon = Some((edge, bytes));
+			continue;
+		}
+		if icon {
+			done.icon = Some((edge, bytes.clone()));
+		}
+		let extension = match format {
+			Format::Jpeg => "jpg",
+			_ => format.name(),
+		};
+		done.assets.push(Asset {
+			format,
+			path: format!(
+				"{}/{stem}-{edge}.{extension}",
+				format.name()
+			),
+			edge: Some(edge),
+			bytes,
+		});
+	}
+	Ok(done)
 }
 
-fn ico(source: &Source, background: Option<Color>) -> Result<Vec<u8>, Error> {
-	let pngs = ICO_SIZES
-		.iter()
-		.map(|&edge| {
-			raster::render(&source.tree, edge, background, true)
-				.and_then(|raster| encode::png(&raster))
-		})
-		.collect::<Result<Vec<_>, _>>()?;
-	encode::ico(&ICO_SIZES, &pngs)
+impl From<Asset> for Done {
+	fn from(asset: Asset) -> Self {
+		Self {
+			assets: vec![asset],
+			icon: None,
+		}
+	}
+}
+
+fn encode_raster(
+	raster: &Raster,
+	format: Format,
+	quality: u8,
+) -> Result<Vec<u8>, Error> {
+	match format {
+		Format::Png => encode::png(raster),
+		Format::Webp => encode::webp(raster),
+		Format::Jpeg => encode::jpeg(raster, quality),
+		Format::Svg | Format::Pdf | Format::Ico => {
+			Err(Error::InvalidOption(format!(
+				"{} is not a raster format",
+				format.name()
+			)))
+		}
+	}
 }
 
 fn validate_stem(stem: &str) -> Result<(), Error> {

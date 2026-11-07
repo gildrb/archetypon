@@ -1,0 +1,4 @@
+[toolchain]
+channel = "stable"
+# `make web` builds archetypon-web for this target; rustup installs it on first use.
+targets = ["wasm32-wasip1"]

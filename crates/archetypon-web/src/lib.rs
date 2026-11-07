@@ -232,7 +232,7 @@ fn begin(state: &mut State, stem_len: usize) -> Result<(), Failure> {
 		)
 		.into());
 	}
-	let source = Source::parse(svg, Arc::clone(&state.fonts), None)?;
+	let source = Source::parse(svg, || Arc::clone(&state.fonts), None)?;
 	state.output =
 		format!("{} {}", source.width(), source.height()).into_bytes();
 	state.stems.push(stem.to_owned());

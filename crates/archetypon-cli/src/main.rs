@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 use std::{fs, io};
 
@@ -105,9 +105,9 @@ fn main() -> ExitCode {
 		jpeg_quality: cli.quality,
 	};
 	let prepared = plan(&cli).and_then(|jobs| {
-		load_fonts(&cli.font).map(|fontdb| (jobs, Arc::new(fontdb)))
+		Fonts::new(&cli.font).map(|fonts| (jobs, fonts))
 	});
-	let (jobs, fontdb) = match prepared {
+	let (jobs, fonts) = match prepared {
 		Ok(prepared) => prepared,
 		Err(message) => {
 			report_error(&message);
@@ -116,7 +116,7 @@ fn main() -> ExitCode {
 	};
 	let results: Vec<_> = jobs
 		.par_iter()
-		.map(|job| create(job, &fontdb, &options))
+		.map(|job| create(job, &fonts, &options))
 		.collect();
 	let mut files = 0;
 	let mut bytes = 0;
@@ -201,16 +201,43 @@ fn stem(input: &Path) -> Option<String> {
 	(!stem.is_empty()).then(|| stem.to_owned())
 }
 
-fn load_fonts(files: &[PathBuf]) -> Result<fontdb::Database, String> {
-	let mut fontdb = fontdb::Database::new();
+/// System fonts load on first use, as most SVGs draw no text. Font
+/// files from `--font` load up front so a bad one fails before any work.
+struct Fonts {
+	loaded: OnceLock<Arc<fontdb::Database>>,
+}
 
-	fontdb.load_system_fonts();
-	for file in files {
-		fontdb.load_font_file(file).map_err(|error| {
-			format!("{}: cannot load font: {error}", file.display())
-		})?;
+impl Fonts {
+	fn new(files: &[PathBuf]) -> Result<Self, String> {
+		let loaded = OnceLock::new();
+
+		if !files.is_empty() {
+			let mut fontdb = fontdb::Database::new();
+
+			fontdb.load_system_fonts();
+			for file in files {
+				fontdb.load_font_file(file).map_err(
+					|error| {
+						format!(
+							"{}: cannot load font: {error}",
+							file.display()
+						)
+					},
+				)?;
+			}
+			let _ = loaded.set(Arc::new(fontdb));
+		}
+		Ok(Self { loaded })
 	}
-	Ok(fontdb)
+
+	fn get(&self) -> Arc<fontdb::Database> {
+		Arc::clone(self.loaded.get_or_init(|| {
+			let mut fontdb = fontdb::Database::new();
+
+			fontdb.load_system_fonts();
+			Arc::new(fontdb)
+		}))
+	}
 }
 
 struct Output {
@@ -226,12 +253,12 @@ struct Created {
 
 fn create(
 	job: &Job,
-	fontdb: &Arc<fontdb::Database>,
+	fonts: &Fonts,
 	options: &Options,
 ) -> Result<Created, String> {
 	let data = fs::read(&job.input).map_err(|error| error.to_string())?;
 	let resources = job.input.parent().map(Path::to_path_buf);
-	let source = Source::parse(&data, Arc::clone(fontdb), resources)
+	let source = Source::parse(&data, || fonts.get(), resources)
 		.map_err(|error| error.to_string())?;
 	let assets = archetypon::generate(&source, &job.stem, options)
 		.map_err(|error| error.to_string())?;
