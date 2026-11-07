@@ -1,0 +1,3 @@
+# Built by `make web-js` from web/src/*.ts; tracked so web/ runs as a static folder.
+web/*.js linguist-generated
+web/*.d.ts linguist-generated
