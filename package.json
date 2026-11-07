@@ -1,0 +1,16 @@
+{
+	"name": "archetypon-web",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "vp build && vp pack",
+		"check": "vp check"
+	},
+	"devDependencies": {
+		"vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
+		"vite-plus": "1.4.0"
+	},
+	"overrides": {
+		"vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+	}
+}
