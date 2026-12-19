@@ -66,9 +66,7 @@ function isIndex(value: unknown): value is number {
 }
 
 function isStrings(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function output(value: unknown): Output | null {
@@ -77,15 +75,10 @@ function output(value: unknown): Output | null {
     return null;
   }
   const { path, size } = data;
-  return typeof path === "string" && typeof size === "number"
-    ? { path, size }
-    : null;
+  return typeof path === "string" && typeof size === "number" ? { path, size } : null;
 }
 
-function list<T>(
-  value: unknown,
-  item: (value: unknown) => T | null,
-): T[] | null {
+function list<T>(value: unknown, item: (value: unknown) => T | null): T[] | null {
   if (!Array.isArray(value)) {
     return null;
   }
@@ -106,9 +99,7 @@ function svgInput(value: unknown): SvgInput | null {
     return null;
   }
   const { stem, data: bytes } = data;
-  return typeof stem === "string" && bytes instanceof ArrayBuffer
-    ? { stem, data: bytes }
-    : null;
+  return typeof stem === "string" && bytes instanceof ArrayBuffer ? { stem, data: bytes } : null;
 }
 
 function fontInput(value: unknown): FontInput | null {
@@ -117,9 +108,7 @@ function fontInput(value: unknown): FontInput | null {
     return null;
   }
   const { name, data: bytes } = data;
-  return typeof name === "string" && bytes instanceof ArrayBuffer
-    ? { name, data: bytes }
-    : null;
+  return typeof name === "string" && bytes instanceof ArrayBuffer ? { name, data: bytes } : null;
 }
 
 function decodeRequest(value: unknown): Request | null {
@@ -153,8 +142,7 @@ export function decodeCommand(value: unknown): Command | null {
   switch (data["type"]) {
     case "load": {
       const { wasm, warm } = data;
-      return (typeof wasm === "string" || wasm instanceof WebAssembly.Module) &&
-        typeof warm === "boolean"
+      return (typeof wasm === "string" || wasm instanceof WebAssembly.Module) && typeof warm === "boolean"
         ? { type: "load", wasm, warm }
         : null;
     }
@@ -181,46 +169,33 @@ export function decodeReply(value: unknown): Reply | null {
     }
     case "font": {
       const { families } = data;
-      return typeof name === "string" && isStrings(families)
-        ? { type, name, families }
-        : null;
+      return typeof name === "string" && isStrings(families) ? { type, name, families } : null;
     }
     case "font-error":
-      return typeof name === "string" && typeof message === "string"
-        ? { type, name, message }
-        : null;
+      return typeof name === "string" && typeof message === "string" ? { type, name, message } : null;
     case "open": {
       const { width, height } = data;
-      return isIndex(index) &&
-        typeof width === "number" &&
-        typeof height === "number"
+      return isIndex(index) && typeof width === "number" && typeof height === "number"
         ? { type, index, width, height }
         : null;
     }
     case "step":
-      return isIndex(index) && isFormat(format)
-        ? { type, index, format }
-        : null;
+      return isIndex(index) && isFormat(format) ? { type, index, format } : null;
     case "stepped": {
       const files = list(data["files"], output);
-      return isIndex(index) && isFormat(format) && files !== null
-        ? { type, index, format, files }
-        : null;
+      return isIndex(index) && isFormat(format) && files !== null ? { type, index, format, files } : null;
     }
     case "converted":
       return isIndex(index) ? { type, index } : null;
     case "failed": {
       const { code } = data;
-      return isIndex(index) &&
-        typeof code === "number" &&
-        typeof message === "string"
+      return isIndex(index) && typeof code === "number" && typeof message === "string"
         ? { type, index, code, message }
         : null;
     }
     case "done": {
       const { zip, ms } = data;
-      return (zip === null || zip instanceof ArrayBuffer) &&
-        typeof ms === "number"
+      return (zip === null || zip instanceof ArrayBuffer) && typeof ms === "number"
         ? { type, zip, ms }
         : null;
     }

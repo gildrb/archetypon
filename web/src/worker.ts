@@ -1,9 +1,4 @@
-import {
-  decodeCommand,
-  FORMATS,
-  type Reply,
-  type Request,
-} from "./protocol.ts";
+import { decodeCommand, FORMATS, type Reply, type Request } from "./protocol.ts";
 import { Wasi } from "./wasi.js";
 
 // The compiled engine, settled by the page's `load`; a conversion sent
@@ -73,10 +68,7 @@ function bindExports(exports: WebAssembly.Exports): Exports {
 class Engine {
   static async create(): Promise<Engine> {
     const wasi = new Wasi();
-    const instance = await WebAssembly.instantiate(
-      await compiled.promise,
-      wasi.imports(),
-    );
+    const instance = await WebAssembly.instantiate(await compiled.promise, wasi.imports());
     const exports = bindExports(instance.exports);
     wasi.bind(exports.memory);
     exports.initialize();
@@ -234,8 +226,7 @@ function fault(error: unknown): void {
   const message =
     error instanceof Failure
       ? error.message
-      : "the converter stopped unexpectedly " +
-        `(${error instanceof Error ? error.message : String(error)})`;
+      : `the converter stopped unexpectedly (${error instanceof Error ? error.message : String(error)})`;
   post({ type: "error", message });
 }
 

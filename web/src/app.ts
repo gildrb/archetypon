@@ -1,11 +1,5 @@
 import { type Outcome, type Pass, Pool, type Progress } from "./pool.ts";
-import {
-  isFormat,
-  type Format,
-  type FontInput,
-  type Output,
-  type SvgInput,
-} from "./protocol.ts";
+import { isFormat, type Format, type FontInput, type Output, type SvgInput } from "./protocol.ts";
 
 function $<T extends HTMLElement>(id: string, type: new () => T): T {
   const node = document.getElementById(id);
@@ -123,11 +117,7 @@ function add(files: File[]): void {
   if (svgs.length > 0) {
     void convert(ignored);
   } else if (ignored.length > 0) {
-    setStatus(
-      `Ignored ${ignored.join(", ")}: only SVG, SVGZ, ` +
-        "TTF, OTF, and TTC files are supported.",
-      true,
-    );
+    setStatus(`Ignored ${ignored.join(", ")}: only SVG, SVGZ, TTF, OTF, and TTC files are supported.`, true);
   } else if (fonts.length > 0) {
     setStatus(`${count(fonts.length, "font file")} ready. Add an SVG.`);
   }
@@ -135,8 +125,7 @@ function add(files: File[]): void {
 
 function updateButtons(): void {
   $("convert", HTMLButtonElement).disabled = svgs.length === 0;
-  $("clear", HTMLButtonElement).disabled =
-    svgs.length === 0 && fonts.length === 0;
+  $("clear", HTMLButtonElement).disabled = svgs.length === 0 && fonts.length === 0;
 }
 
 function readOptions(): {
@@ -153,9 +142,7 @@ function readOptions(): {
   }
   const sizesInput = $("sizes", HTMLInputElement);
   const qualityInput = $("quality", HTMLInputElement);
-  const raster = formats.some(
-    (f) => f === "png" || f === "webp" || f === "jpeg",
-  );
+  const raster = formats.some((f) => f === "png" || f === "webp" || f === "jpeg");
   const errors: string[] = [];
   const sizes: number[] = [];
 
@@ -176,8 +163,7 @@ function readOptions(): {
   sizesInput.setAttribute("aria-invalid", String(errors.length > 0));
 
   const quality = qualityInput.value.trim();
-  const qualityValid =
-    /^\d+$/.test(quality) && Number(quality) >= 1 && Number(quality) <= 100;
+  const qualityValid = /^\d+$/.test(quality) && Number(quality) >= 1 && Number(quality) <= 100;
   qualityInput.setAttribute("aria-invalid", String(!qualityValid));
   if (!qualityValid) {
     errors.push("JPEG quality must be a whole number from 1 to 100.");
@@ -236,27 +222,14 @@ function resultItem(file: File, formats: Format[]): Item {
   }
   const list = element("ul", { className: "files" });
   const label = element("span", {}, "Files");
-  const details = element(
-    "details",
-    { hidden: true },
-    element("summary", {}, label),
-    list,
-  );
+  const details = element("details", { hidden: true }, element("summary", {}, label), list);
   const meta = element("p", { className: "meta" }, "Waiting");
   const error = element("p", { className: "error", hidden: true });
   const item = element(
     "li",
     { className: "result" },
     preview,
-    element(
-      "div",
-      {},
-      element("h3", {}, file.name),
-      meta,
-      steps,
-      error,
-      details,
-    ),
+    element("div", {}, element("h3", {}, file.name), meta, steps, error, details),
   );
   return {
     item,
@@ -273,12 +246,7 @@ function resultItem(file: File, formats: Format[]): Item {
 }
 
 function fileItem(file: Output): HTMLLIElement {
-  return element(
-    "li",
-    {},
-    element("span", {}, file.path),
-    element("span", {}, formatBytes(file.size)),
-  );
+  return element("li", {}, element("span", {}, file.path), element("span", {}, formatBytes(file.size)));
 }
 
 function failMessage(name: string, code: number, message: string): string {
@@ -299,27 +267,14 @@ function setChip(entry: Item, format: Format, state: string): void {
   }
 }
 
-function report(
-  reply: Progress,
-  items: Item[],
-  fontList: HTMLElement,
-  failures: string[],
-): void {
+function report(reply: Progress, items: Item[], fontList: HTMLElement, failures: string[]): void {
   switch (reply.type) {
     case "font":
-      fontList.append(
-        element("li", {}, reply.families.join(", ") || reply.name),
-      );
+      fontList.append(element("li", {}, reply.families.join(", ") || reply.name));
       break;
     case "font-error":
       failures.push(`${reply.name}: ${reply.message}`);
-      fontList.append(
-        element(
-          "li",
-          { className: "error" },
-          `${reply.name}: ${reply.message}`,
-        ),
-      );
+      fontList.append(element("li", { className: "error" }, `${reply.name}: ${reply.message}`));
       break;
     case "open": {
       const entry = items[reply.index];
@@ -350,8 +305,7 @@ function report(
         entry.bytes += file.size;
         entry.list.append(fileItem(file));
       }
-      entry.count.textContent =
-        `${entry.files} files, ` + formatBytes(entry.bytes);
+      entry.count.textContent = `${entry.files} files, ` + formatBytes(entry.bytes);
       entry.details.hidden = false;
       break;
     }
@@ -408,8 +362,7 @@ async function convert(ignored: string[] = []): Promise<void> {
   results.replaceChildren(...items.map((entry) => entry.item));
   $("output", HTMLElement).hidden = false;
 
-  const note =
-    ignored.length > 0 ? ` Ignored unsupported ${ignored.join(", ")}.` : "";
+  const note = ignored.length > 0 ? ` Ignored unsupported ${ignored.join(", ")}.` : "";
   setStatus(`Converting ${count(svgs.length, "SVG")}…${note}`);
 
   const svgData = await Promise.all(
@@ -428,19 +381,13 @@ async function convert(ignored: string[] = []): Promise<void> {
     return;
   }
   const failures: string[] = [];
-  const outcome = await pool.convert(
-    { svgs: svgData, fonts: fontData, passes: [pass] },
-    (reply) => report(reply, items, fontList, failures),
+  const outcome = await pool.convert({ svgs: svgData, fonts: fontData, passes: [pass] }, (reply) =>
+    report(reply, items, fontList, failures),
   );
   settle(outcome, items, failures, note);
 }
 
-function settle(
-  outcome: Outcome,
-  items: Item[],
-  failures: string[],
-  note: string,
-): void {
+function settle(outcome: Outcome, items: Item[], failures: string[], note: string): void {
   switch (outcome.type) {
     case "done":
       finish(outcome.zip, outcome.ms, items, failures, note);
@@ -473,10 +420,7 @@ function finish(
   }
   const converted = items.filter((entry) => entry.error.hidden);
   const first = svgs[0];
-  const name =
-    svgs.length === 1 && first !== undefined
-      ? `${stemOf(first.name)}.zip`
-      : "archetypon.zip";
+  const name = svgs.length === 1 && first !== undefined ? `${stemOf(first.name)}.zip` : "archetypon.zip";
   const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
   urls.push(url);
   const download = $("download", HTMLAnchorElement);
@@ -490,10 +434,7 @@ function finish(
     `Converted ${converted.length} of ` +
     `${count(items.length, "SVG")} into ` +
     `${count(files, "file")} in ${seconds} s.`;
-  const problems =
-    failures.length === 0
-      ? ""
-      : ` ${count(failures.length, "problem")} listed below.`;
+  const problems = failures.length === 0 ? "" : ` ${count(failures.length, "problem")} listed below.`;
   setStatus(summary + problems + note, failures.length > 0);
 }
 

@@ -53,14 +53,7 @@ export type Job = { svgs: SvgInput[]; fonts: FontInput[]; passes: Pass[] };
 export type Progress = Extract<
   Reply,
   {
-    type:
-      | "font"
-      | "font-error"
-      | "open"
-      | "step"
-      | "stepped"
-      | "converted"
-      | "failed";
+    type: "font" | "font-error" | "open" | "step" | "stepped" | "converted" | "failed";
   }
 >;
 
@@ -215,11 +208,7 @@ function readZip(zip: ArrayBuffer): Entry[] {
       throw new Error("an archive entry is broken");
     }
     const nameLength = view.getUint16(at + 28, true);
-    const length =
-      46 +
-      nameLength +
-      view.getUint16(at + 30, true) +
-      view.getUint16(at + 32, true);
+    const length = 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
     const start = view.getUint32(at + 42, true);
     const stored =
       30 +
@@ -239,10 +228,7 @@ function readZip(zip: ArrayBuffer): Entry[] {
 /** The entries as one archive: their data in order, then their directory. */
 function writeZip(entries: readonly Entry[]): Uint8Array<ArrayBuffer> {
   const data = entries.reduce((sum, entry) => sum + entry.local.length, 0);
-  const directory = entries.reduce(
-    (sum, entry) => sum + entry.central.length,
-    0,
-  );
+  const directory = entries.reduce((sum, entry) => sum + entry.central.length, 0);
   if (entries.length > 0xffff || data + directory + 22 > 0xffffffff) {
     throw new Error("the archive is too large");
   }
@@ -284,10 +270,7 @@ class Conversion {
   /** The files of a pass's SVG's format, by shard rank, until all arrive. */
   #steps = new Map<string, (Output[] | null)[]>();
   /** Per pass and SVG: the shards yet to finish it, and its earliest failure. */
-  #ends = new Map<
-    string,
-    { left: number; failure: { order: Order; reply: Progress } | null }
-  >();
+  #ends = new Map<string, { left: number; failure: { order: Order; reply: Progress } | null }>();
   /** The passes and SVGs that failed, whose files leave the archive. */
   #failed = new Set<string>();
   #orders = new Map<string, Order>();
@@ -299,9 +282,7 @@ class Conversion {
     this.#queue = job.svgs.length > 0 ? plan(job.passes) : [];
     this.#fonts = this.#queue[0];
     this.#left = this.#queue.length;
-    this.#widths = job.passes.map(
-      (_, pass) => this.#queue.filter((shard) => shard.pass === pass).length,
-    );
+    this.#widths = job.passes.map((_, pass) => this.#queue.filter((shard) => shard.pass === pass).length);
   }
 
   get empty(): boolean {
@@ -310,9 +291,7 @@ class Conversion {
 
   /** The next shard to send, if it fits beside `memory` MiB already running. */
   next(memory: number, budget: number): Shard | null {
-    const index = this.#queue.findIndex(
-      (shard) => memory === 0 || memory + shard.memory <= budget,
-    );
+    const index = this.#queue.findIndex((shard) => memory === 0 || memory + shard.memory <= budget);
     return index < 0 ? null : (this.#queue.splice(index, 1)[0] ?? null);
   }
 
@@ -364,19 +343,13 @@ class Conversion {
         return;
       }
       case "stepped": {
-        const order = [
-          shard.pass,
-          reply.index,
-          this.#position(shard, reply.format),
-          shard.rank,
-        ];
+        const order = [shard.pass, reply.index, this.#position(shard, reply.format), shard.rank];
         for (const [file, { path }] of reply.files.entries()) {
           this.#orders.set(path, [...order, file]);
         }
         const key = `${shard.pass} ${reply.index} ${reply.format}`;
         const parts =
-          this.#steps.get(key) ??
-          Array.from({ length: shard.shards }, (): Output[] | null => null);
+          this.#steps.get(key) ?? Array.from({ length: shard.shards }, (): Output[] | null => null);
         parts[shard.rank] = reply.files;
         this.#steps.set(key, parts);
         const files: Output[] = [];
@@ -400,16 +373,8 @@ class Conversion {
         end.left -= 1;
         // The format it failed at; none when it failed to open.
         const making = this.#making.get(shard);
-        const order = [
-          making?.index === reply.index
-            ? this.#position(shard, making.format)
-            : -1,
-          shard.rank,
-        ];
-        if (
-          reply.type === "failed" &&
-          (end.failure === null || compare(order, end.failure.order) < 0)
-        ) {
+        const order = [making?.index === reply.index ? this.#position(shard, making.format) : -1, shard.rank];
+        if (reply.type === "failed" && (end.failure === null || compare(order, end.failure.order) < 0)) {
           end.failure = { order, reply };
         }
         if (end.left > 0) {
@@ -470,11 +435,7 @@ class Conversion {
     if (kept.length === 0) {
       return null;
     }
-    return writeZip(
-      kept
-        .toSorted((a, b) => compare(a.order, b.order))
-        .map(({ entry }) => entry),
-    );
+    return writeZip(kept.toSorted((a, b) => compare(a.order, b.order)).map(({ entry }) => entry));
   }
 }
 
@@ -587,9 +548,7 @@ export class Pool {
 
   #spawn(): void {
     const worker = new Worker(this.#script, { type: "module" });
-    worker.addEventListener("message", ({ data }: MessageEvent<unknown>) =>
-      this.#message(worker, data),
-    );
+    worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => this.#message(worker, data));
     worker.addEventListener("error", (event) => {
       event.preventDefault();
       this.#crash(event.message);

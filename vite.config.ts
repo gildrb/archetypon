@@ -49,16 +49,9 @@ export default defineConfig({
   // Only the TypeScript is formatted by vp; the rest keeps its own style.
   fmt: {
     tabWidth: 2,
-    printWidth: 80,
-    ignorePatterns: [
-      "**/*.toml",
-      "**/*.md",
-      "web/*.*",
-      "target/**",
-      "crates/**",
-      "tests/**",
-      "assets/**",
-    ],
+    printWidth: 110,
+    endOfLine: "lf",
+    ignorePatterns: ["**/*.toml", "**/*.md", "web/*.*", "target/**", "crates/**", "tests/**", "assets/**"],
   },
   lint: {
     ignorePatterns: ["web/*.js", "web/*.d.ts", "target/**"],
@@ -67,10 +60,7 @@ export default defineConfig({
     rules: {
       "typescript/no-explicit-any": "error",
       "typescript/no-non-null-assertion": "error",
-      "typescript/consistent-type-assertions": [
-        "error",
-        { assertionStyle: "never" },
-      ],
+      "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
       "typescript/consistent-type-definitions": ["error", "type"],
       "typescript/switch-exhaustiveness-check": "error",
       "typescript/no-floating-promises": "error",
