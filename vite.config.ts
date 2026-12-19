@@ -48,6 +48,7 @@ export default defineConfig({
   },
   // Only the TypeScript is formatted by vp; the rest keeps its own style.
   fmt: {
+    tabWidth: 2,
     printWidth: 80,
     ignorePatterns: [
       "**/*.toml",
